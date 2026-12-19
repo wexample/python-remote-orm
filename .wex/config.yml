@@ -1,0 +1,7 @@
+domain: remote-orm.wex
+global:
+  name: remote-orm
+  type: python-package
+  version: 1.0.0
+wex:
+  version: 6.0.188

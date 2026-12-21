@@ -11,14 +11,18 @@ cp ../../../PHP/packages/wexample/symfony-remote-traffic/assets/data/entity/traf
 python -c "from pathlib import Path; from wexample_orm.generator.entity_generator import EntityGenerator; EntityGenerator(package_dir=Path('src/wexample_remote_orm'), package_name='wexample_remote_orm').generate()"
 ```
 
-`test_the_table_is_the_one_php_keeps_its_calls_in` checks that the generated entity has every column of the export.
+The same goes for `PendingSignal` and `symfony-monitoring`'s `assets/data/entity/pending_signal.json`. Each test file checks that its generated entity has every column of its export.
 
-### The recorder
+### The recorders
 
-{{ path("src/wexample_remote_orm/common/traffic_recorder.py") }} is the Python `TrafficRecorder` of `symfony-remote-traffic`, under the same name and by the same rules: a listener of `RemoteReporter`, a buffer of `BUFFER_SIZE`, hosts left out matched as the `host` column reads them, a session of its own, a database error logged and let go. Where PHP writes at the end of what made the calls — a response sent, a message handled —, a Python process has no such end but its own: the buffer is written at exit (`atexit`), and by whoever calls `flush()` sooner.
+{{ path("src/wexample_remote_orm/common/abstract_recorder.py") }} is what both share: a listener of `RemoteReporter`, a buffer of `BUFFER_SIZE`, a session of its own, a database error logged and let go, the id a UUIDv7 made from when it happened, a date written as its wall time in UTC — as PHP writes them.
+
+{{ path("src/wexample_remote_orm/common/traffic_recorder.py") }} is the Python `TrafficRecorder` of `symfony-remote-traffic`, under the same name and by the same rules, hosts left out matched as the `host` column reads them.
+
+{{ path("src/wexample_remote_orm/common/signal_recorder.py") }} leaves the signals in `monitoring_pending_signal` ({{ path("src/wexample_remote_orm/data/entity/pending_signal.json") }}, from `symfony-monitoring`), whose consumer turns them into incidents there: Python keeps no incident logic. A failure or an anomaly is written at once, with what waits before it; the recoveries of one remote, code and fingerprint wait as the last of them, since one comes with every call that works. Where PHP writes at the end of what made the calls — a response sent, a message handled —, a Python process has no such end but its own: the buffer is written at exit (`atexit`), and by whoever calls `flush()` sooner.
 
 It writes through the generated entity rather than raw SQL: the columns are the export's, never typed twice.
 
 ### Tests
 
-{{ path("tests/test_traffic_recorder.py") }} writes in a SQLite file whose table is built from the generated entity: what a call becomes, the buffer, the hosts left out, a database without the table.
+{{ path("tests/test_traffic_recorder.py") }} and {{ path("tests/test_signal_recorder.py") }} write in a SQLite file whose table is built from the generated entity: what a call or a signal becomes, the buffer, the hosts left out, the recoveries waiting as one, a database without the table.

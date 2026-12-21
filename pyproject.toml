@@ -8,7 +8,11 @@ version = "1.0.1"
 authors = [{name = "weeger", email = "contact@wexample.com"}]
 requires-python = ">=3.10"
 classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License", "Operating System :: OS Independent"]
-dependencies = []
+dependencies = [
+    "uuid-utils>=0.11",
+    "wexample-orm>=2.1.7",
+    "wexample-remote>=1.2.7",
+]
 
 [project.readme]
 file = "README.md"

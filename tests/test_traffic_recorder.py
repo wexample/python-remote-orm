@@ -29,14 +29,6 @@ def rows(factory: AbstractSessionFactory) -> list[TrafficCall]:
         return list(session.scalars(select(TrafficCall).order_by(TrafficCall.id)))
 
 
-def test_the_table_is_the_one_php_keeps_its_calls_in(factory) -> None:
-    export = json.loads(PHP_EXPORT.read_text())
-    columns = {column["name"] for column in inspect(factory.get_engine()).get_columns("remote_traffic_call")}
-
-    assert TrafficCall.__tablename__ == export["orm"]["table"] == "remote_traffic_call"
-    assert columns == {field["column"] for field in export["orm"]["fields"].values()}
-
-
 def test_a_call_told_to_the_reporter_is_kept_as_php_keeps_it(factory) -> None:
     recorder = TrafficRecorder(flush_at_exit=False, session_factory=factory)
     reporter = RemoteReporter(listeners=[recorder])
@@ -74,29 +66,6 @@ def test_a_call_told_to_the_reporter_is_kept_as_php_keeps_it(factory) -> None:
     assert abs(datetime.fromtimestamp((row.id.int >> 80) / 1000, UTC) - started_at) < timedelta(milliseconds=1)
 
 
-def test_what_is_no_request_is_kept_without_a_status(factory) -> None:
-    recorder = TrafficRecorder(flush_at_exit=False, session_factory=factory)
-
-    RemoteReporter(listeners=[recorder]).observe("imap", "IMAP", "imaps://mail.example.org:993", lambda operation: None)
-    recorder.flush()
-
-    [row] = rows(factory)
-    assert (row.statusCode, row.failed, row.host) == (None, False, "mail.example.org:993")
-
-
-def test_the_calls_are_written_before_too_many_wait(factory) -> None:
-    recorder = TrafficRecorder(flush_at_exit=False, session_factory=factory)
-
-    for index in range(1, TrafficRecorder.BUFFER_SIZE):
-        recorder.record(RemoteCall(method="GET", remote_key="import", status_code=200, url=f"https://feed.test/page/{index}"))
-
-    assert rows(factory) == []
-
-    recorder.record(RemoteCall(method="GET", remote_key="import", status_code=200, url="https://feed.test/page/last"))
-
-    assert len(rows(factory)) == TrafficRecorder.BUFFER_SIZE
-
-
 def test_a_host_left_out_or_a_recorder_turned_off_keeps_nothing(factory) -> None:
     recorder = TrafficRecorder(
         excluded_hosts=["hub.test:3000", "*.internal.test"], flush_at_exit=False, session_factory=factory
@@ -124,3 +93,34 @@ def test_a_row_that_cannot_be_written_never_fails_the_work(tmp_path, caplog) -> 
 
     assert "could not be kept" in caplog.records[0].getMessage()
     factory.dispose()
+
+
+def test_the_calls_are_written_before_too_many_wait(factory) -> None:
+    recorder = TrafficRecorder(flush_at_exit=False, session_factory=factory)
+
+    for index in range(1, TrafficRecorder.BUFFER_SIZE):
+        recorder.record(RemoteCall(method="GET", remote_key="import", status_code=200, url=f"https://feed.test/page/{index}"))
+
+    assert rows(factory) == []
+
+    recorder.record(RemoteCall(method="GET", remote_key="import", status_code=200, url="https://feed.test/page/last"))
+
+    assert len(rows(factory)) == TrafficRecorder.BUFFER_SIZE
+
+
+def test_the_table_is_the_one_php_keeps_its_calls_in(factory) -> None:
+    export = json.loads(PHP_EXPORT.read_text())
+    columns = {column["name"] for column in inspect(factory.get_engine()).get_columns("remote_traffic_call")}
+
+    assert TrafficCall.__tablename__ == export["orm"]["table"] == "remote_traffic_call"
+    assert columns == {field["column"] for field in export["orm"]["fields"].values()}
+
+
+def test_what_is_no_request_is_kept_without_a_status(factory) -> None:
+    recorder = TrafficRecorder(flush_at_exit=False, session_factory=factory)
+
+    RemoteReporter(listeners=[recorder]).observe("imap", "IMAP", "imaps://mail.example.org:993", lambda operation: None)
+    recorder.flush()
+
+    [row] = rows(factory)
+    assert (row.statusCode, row.failed, row.host) == (None, False, "mail.example.org:993")

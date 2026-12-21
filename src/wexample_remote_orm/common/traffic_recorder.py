@@ -24,15 +24,14 @@ class TrafficRecorder(AbstractRecorder):
     same rules in both languages. What PHP adds — the app's own maskers
     (symfony-security) — has no Python counterpart: a secret the remote does
     not declare and no parameter name gives away is kept as RemoteCall left it."""
-
-    _excluded_pattern: re.Pattern | None = private_field(
-        default=None, description="What the host of a call left out matches."
-    )
     enabled: bool = public_field(default=True, description="Whether anything is kept.")
     excluded_hosts: list[str] = public_field(
         factory=list,
         description="Hosts whose calls are not kept, each as the `host` column reads it, "
         "`*` standing for anything: what the process asks at every turn.",
+    )
+    _excluded_pattern: re.Pattern | None = private_field(
+        default=None, description="What the host of a call left out matches."
     )
 
     def __attrs_post_init__(self) -> None:

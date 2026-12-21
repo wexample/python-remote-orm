@@ -29,8 +29,6 @@ class AbstractRecorder(BaseClass):
     fails that work: it is logged and let go."""
 
     BUFFER_SIZE = 50
-
-    _buffer: list[Any] = private_field(description="What waits to be written.", factory=list)
     flush_at_exit: bool = public_field(
         default=True, description="Whether what waits is written when the process ends."
     )
@@ -40,6 +38,11 @@ class AbstractRecorder(BaseClass):
     session_factory: AbstractSessionFactory = public_field(
         description="The database of the app whose table it writes."
     )
+    _buffer: list[Any] = private_field(description="What waits to be written.", factory=list)
+
+    def __call__(self, event: Any) -> None:
+        if self._accepts(event):
+            self.record(event)
 
     def __attrs_post_init__(self) -> None:
         self._execute_super_attrs_post_init_if_exists()
@@ -47,9 +50,18 @@ class AbstractRecorder(BaseClass):
         if self.flush_at_exit:
             atexit.register(self.flush)
 
-    def __call__(self, event: Any) -> None:
-        if self._accepts(event):
-            self.record(event)
+    @staticmethod
+    def _create_id(moment: datetime) -> UUID:
+        """A UUIDv7 made from when it happened, as PHP makes it: the rows of a
+        same second read in the order they happened, whenever each was told."""
+        from uuid_utils.compat import uuid7
+
+        return uuid7(nanoseconds=(moment.astimezone(UTC) - _EPOCH) // timedelta(microseconds=1) * 1000)
+
+    @staticmethod
+    def _to_column(moment: datetime) -> datetime:
+        """The wall time in UTC, as PHP writes it: a column without a zone."""
+        return moment.astimezone(UTC).replace(tzinfo=None)
 
     def flush(self) -> None:
         """Writes what waits."""
@@ -79,19 +91,6 @@ class AbstractRecorder(BaseClass):
 
         if len(self._buffer) >= self.BUFFER_SIZE:
             self.flush()
-
-    @staticmethod
-    def _create_id(moment: datetime) -> UUID:
-        """A UUIDv7 made from when it happened, as PHP makes it: the rows of a
-        same second read in the order they happened, whenever each was told."""
-        from uuid_utils.compat import uuid7
-
-        return uuid7(nanoseconds=(moment.astimezone(UTC) - _EPOCH) // timedelta(microseconds=1) * 1000)
-
-    @staticmethod
-    def _to_column(moment: datetime) -> datetime:
-        """The wall time in UTC, as PHP writes it: a column without a zone."""
-        return moment.astimezone(UTC).replace(tzinfo=None)
 
     def _accepts(self, event: Any) -> bool:
         self._raise_not_implemented_error()

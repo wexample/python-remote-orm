@@ -29,22 +29,6 @@ def rows(factory: AbstractSessionFactory) -> list[PendingSignal]:
         return list(session.scalars(select(PendingSignal).order_by(PendingSignal.id)))
 
 
-class TabPfnRemote(AbstractRemote):
-    def check_status(self) -> RemoteStatus:
-        return RemoteStatus.up()
-
-    def get_key(self) -> str:
-        return "tabpfn"
-
-
-def test_the_table_is_the_one_symfony_monitoring_reads(factory) -> None:
-    export = json.loads(PHP_EXPORT.read_text())
-    columns = {column["name"] for column in inspect(factory.get_engine()).get_columns("monitoring_pending_signal")}
-
-    assert PendingSignal.__tablename__ == export["orm"]["table"] == "monitoring_pending_signal"
-    assert columns == {field["column"] for field in export["orm"]["fields"].values()}
-
-
 def test_a_failure_is_left_at_once_as_symfony_reads_it(factory) -> None:
     reporter = RemoteReporter(listeners=[SignalRecorder(flush_at_exit=False, session_factory=factory)])
 
@@ -55,6 +39,18 @@ def test_a_failure_is_left_at_once_as_symfony_reads_it(factory) -> None:
     assert (row.message, row.context) == ("HTTP 503 returned by api.priorlabs.ai.", {"exception": "GatewayError"})
     assert abs(row.occurredAt - datetime.now(UTC).replace(tzinfo=None)).total_seconds() < 5
     assert row.id.version == 7
+
+
+def test_signals_of_other_codes_keep_their_own_recovery(factory) -> None:
+    recorder = SignalRecorder(flush_at_exit=False, session_factory=factory)
+    reporter = RemoteReporter(listeners=[recorder])
+
+    reporter.recovery("tabpfn", "call_failed")
+    reporter.recovery("tabpfn", "down")
+    reporter.recovery("tabpfn", "call_failed")
+    recorder.flush()
+
+    assert sorted(row.code for row in rows(factory)) == ["call_failed", "down"]
 
 
 def test_the_recoveries_of_every_working_call_wait_as_one_and_never_after_a_failure(factory) -> None:
@@ -81,13 +77,17 @@ def test_the_recoveries_of_every_working_call_wait_as_one_and_never_after_a_fail
     assert [row.kind for row in rows(factory)] == ["recovery", "failure", "recovery"]
 
 
-def test_signals_of_other_codes_keep_their_own_recovery(factory) -> None:
-    recorder = SignalRecorder(flush_at_exit=False, session_factory=factory)
-    reporter = RemoteReporter(listeners=[recorder])
+def test_the_table_is_the_one_symfony_monitoring_reads(factory) -> None:
+    export = json.loads(PHP_EXPORT.read_text())
+    columns = {column["name"] for column in inspect(factory.get_engine()).get_columns("monitoring_pending_signal")}
 
-    reporter.recovery("tabpfn", "call_failed")
-    reporter.recovery("tabpfn", "down")
-    reporter.recovery("tabpfn", "call_failed")
-    recorder.flush()
+    assert PendingSignal.__tablename__ == export["orm"]["table"] == "monitoring_pending_signal"
+    assert columns == {field["column"] for field in export["orm"]["fields"].values()}
 
-    assert sorted(row.code for row in rows(factory)) == ["call_failed", "down"]
+
+class TabPfnRemote(AbstractRemote):
+    def check_status(self) -> RemoteStatus:
+        return RemoteStatus.up()
+
+    def get_key(self) -> str:
+        return "tabpfn"
